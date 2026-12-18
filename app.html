@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Kaleidescape Swap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&display=swap" rel="stylesheet">
+<!-- Demo copy of the real page: a pretend store in the script answers api/state and api/swap, and posters are drawn from the title. -->
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #171a2b; --surface: #222641; --raised: #2c3152; --line: #383e63;
+    --text: #f3f1ea; --muted: #a3a6c0;
+    --amber: #f2b544; --amber-ink: #2a1d00; --amber-text: #f2b544;
+    --red: #ff7a6b; --red-fill: #c8372d; --shade: rgba(8, 9, 18, .62);
+    --display: "Avenir Next Condensed", "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+    --body: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.4 var(--body);
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+  body.picking { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 2px solid var(--amber-text); outline-offset: 2px; }
+
+  /* the room: how full the system is, and what it is downloading */
+  .room { padding: calc(14px + env(safe-area-inset-top)) 16px 12px; }
+  .room-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .sysname { color: var(--muted); font-size: 13px; }
+  .quiet {
+    background: none; border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 13px; font-size: 13px; color: var(--muted);
+  }
+  .space { font: 600 44px/1 var(--display); letter-spacing: .005em; margin: 8px 0 10px; }
+  .space span { font: 400 15px/1 var(--body); color: var(--muted); letter-spacing: 0; }
+  .meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--amber); border-radius: 3px; }
+  .downloads {
+    display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: 12px;
+    margin-top: 12px; padding: 10px 12px; text-align: left;
+    background: var(--surface); border: 0; border-radius: 10px;
+  }
+  .downloads b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .downloads span { flex: none; color: var(--muted); font-size: 13px; }
+  .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+  #banner {
+    margin: 0 16px 10px; padding: 11px 13px; border-radius: 10px;
+    background: var(--red-fill); color: #fff;
+  }
+
+  /* the bar: which films to show */
+  .bar {
+    position: sticky; top: 0; z-index: 2; background: var(--bg);
+    padding: 8px 16px 10px; border-bottom: 1px solid var(--line);
+  }
+  .seg { display: flex; background: var(--surface); border-radius: 10px; padding: 3px; }
+  .seg button {
+    flex: 1 1 auto; border: 0; background: none; border-radius: 8px;
+    padding: 7px 6px; font-size: 14px; color: var(--muted); white-space: nowrap;
+  }
+  .seg button[aria-selected="true"] { background: var(--raised); color: var(--text); font-weight: 600; }
+  .seg small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+  .tools { display: flex; gap: 8px; margin-top: 8px; }
+  .tools input, .tools select {
+    background: var(--surface); border: 1px solid transparent; border-radius: 10px;
+    padding: 8px 11px; font-size: 16px; min-width: 0;
+  }
+  .tools input { flex: 1; }
+  .tools input::placeholder { color: var(--muted); }
+
+  /* the wall: every film owned; the ones on the system are lit */
+  .wall {
+    list-style: none; margin: 0; padding: 14px 16px 0;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 16px 12px;
+  }
+  .film { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+  .poster {
+    position: relative; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden;
+    background: var(--surface); display: flex; align-items: center; justify-content: center;
+  }
+  .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .poster .untitled { padding: 8px; font: 600 15px/1.15 var(--display); text-align: center; color: var(--muted); }
+  .poster { container-type: inline-size; }
+  .art {
+    position: absolute; inset: 0; padding: 12px 8px 8px; overflow: hidden;
+    background: linear-gradient(165deg, hsl(var(--h) 52% 36%), hsl(var(--h2) 58% 15%));
+  }
+  .art::before {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(circle at var(--x) 74%, hsl(var(--h) 85% 72% / .6), transparent 46%);
+  }
+  .art::after { content: ""; position: absolute; left: 8px; right: 8px; top: 6px; height: 2px; background: rgba(255, 255, 255, .55); }
+  .art b {
+    position: relative; display: block; color: #fff; text-transform: uppercase; letter-spacing: .02em;
+    font: 600 clamp(11px, 13cqw, 18px)/1.05 var(--display); text-wrap: balance; overflow-wrap: break-word; hyphens: auto;
+  }
+  .film.off .poster img, .film.off .poster .art { filter: saturate(.15) brightness(.62); }
+  .film.take .poster .art { filter: saturate(.3) brightness(.5); }
+  .film.get .poster .art { filter: none; }
+  .tag {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 6px;
+    font-size: 12px; font-weight: 600; text-align: center;
+    background: var(--shade); color: #fff;
+  }
+  .film.take .poster { outline: 3px solid var(--red-fill); outline-offset: -3px; }
+  .film.take .poster img { filter: saturate(.3) brightness(.5); }
+  .film.take .tag { background: var(--red-fill); }
+  .film.get .poster { outline: 3px solid var(--amber); outline-offset: -3px; }
+  .film.get .poster img { filter: none; }
+  .film.get .tag { background: var(--amber); color: var(--amber-ink); }
+  .film .name {
+    margin-top: 6px; font-size: 13px; line-height: 1.25; font-weight: 600;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .film .facts { display: flex; justify-content: space-between; gap: 6px; margin-top: 2px; font-size: 12px; color: var(--muted); }
+  .film .facts span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .empty { grid-column: 1 / -1; padding: 40px 8px; text-align: center; color: var(--muted); }
+
+  /* the tray: what a swap will remove and download */
+  .tray {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+    background: var(--surface); border-top: 1px solid var(--line);
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+  .tray p { margin: 0; }
+  .tray .take-line { font-weight: 600; }
+  .tray .get-line { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .tray .row { display: flex; gap: 8px; margin-top: 10px; }
+  .btn {
+    flex: 1; border: 1px solid var(--line); background: none; border-radius: 12px;
+    padding: 12px 14px; font-weight: 600; text-align: center;
+  }
+  .btn.main { background: var(--amber); border-color: var(--amber); color: var(--amber-ink); }
+  .btn.danger { color: var(--red); }
+  .btn.danger.fill { background: var(--red-fill); border-color: var(--red-fill); color: #fff; }
+  .btn:disabled { opacity: .45; }
+
+  /* sheets */
+  dialog {
+    margin: auto auto 0; width: 100%; max-width: 560px; max-height: 88dvh; overflow: auto;
+    border: 0; border-radius: 18px 18px 0 0; background: var(--surface); color: var(--text);
+    padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  dialog::backdrop { background: var(--shade); }
+  dialog[open] { animation: rise .18s ease-out; }
+  @keyframes rise { from { transform: translateY(28px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
+  dialog h2 { margin: 0; font: 600 26px/1.1 var(--display); }
+  .about { display: flex; gap: 14px; align-items: flex-start; }
+  .about .poster { width: 92px; flex: none; }
+  .about p { margin: 6px 0 0; color: var(--muted); }
+  .stack { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
+  .plan { list-style: none; margin: 14px 0 0; padding: 0; }
+  .plan li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .plan li span:last-child { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .plan .head { border-top: 0; padding-bottom: 2px; color: var(--muted); font-size: 13px; }
+  .sum { margin: 12px 0 0; padding: 11px 13px; border-radius: 10px; background: var(--raised); }
+  .sum.short { color: var(--amber-text); }
+  .small { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+  .result { margin: 12px 0 0; padding: 11px 13px; border-radius: 10px; background: var(--red-fill); color: #fff; }
+  .st-active { color: var(--amber-text); }
+  .st-failed { color: var(--red); }
+
+  #toast {
+    position: fixed; left: 16px; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 5;
+    margin: 0 auto; max-width: 520px; padding: 12px 14px; border-radius: 12px;
+    background: var(--text); color: var(--bg); font-weight: 600; text-align: center;
+  }
+</style>
+</head>
+<body>
+<section class="room">
+  <div class="room-top">
+    <span class="sysname" id="sysname">&nbsp;</span>
+    <button class="quiet" id="refresh" type="button">Refresh</button>
+  </div>
+  <div class="space" id="space">&nbsp;</div>
+  <div class="meter" id="meter" role="img"><i></i></div>
+  <button class="downloads" id="downloads" type="button" hidden></button>
+  <p class="note" id="exchange" hidden></p>
+</section>
+<div id="banner" hidden></div>
+<nav class="bar">
+  <div class="seg" role="tablist" aria-label="Which films to show">
+    <button role="tab" data-filter="all" aria-selected="true">All</button>
+    <button role="tab" data-filter="on" aria-selected="false">Downloaded</button>
+    <button role="tab" data-filter="off" aria-selected="false">Not downloaded</button>
+  </div>
+  <div class="tools">
+    <input id="search" type="search" placeholder="Search your films" aria-label="Search your films" autocomplete="off">
+    <select id="sort" aria-label="Sort">
+      <option value="title">A to Z</option>
+      <option value="size">Largest first</option>
+    </select>
+  </div>
+</nav>
+<ul class="wall" id="wall"></ul>
+<div class="tray" id="tray" hidden>
+  <p class="take-line" id="take-line"></p>
+  <p class="get-line" id="get-line"></p>
+  <div class="row">
+    <button class="btn" id="tray-cancel" type="button">Cancel</button>
+    <button class="btn main" id="tray-review" type="button">Review</button>
+  </div>
+</div>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+"use strict";
+/* ---- demo: a pretend store that lives in this page -------------------------
+   The real page asks a small service on the home network for api/state and
+   sends it api/swap. Here both are answered from the sample films below.
+   Nothing leaves the browser. Space is freed at once and a download takes
+   about 40 seconds. */
+(() => {
+  const GB = 1e9, MARGIN_GB = 2, DOWNLOAD_MS = 40000;
+  const DV = "UHD_DV5", HDR = "UHD_HDR", BD = "BLURAY_QUALITY";
+  let id = 4100;
+  const film = (title, media_quality, size, tv) => {
+    id += 7;
+    return {
+      package_id: String(id), movie_edition_id: "ed" + id, title, media_quality,
+      is_television: Boolean(tv), image: null, queued: false, size_bytes: size * GB,
+    };
+  };
+  /* invented films: titles, versions and sizes are all sample data */
+  const onDisk = [
+    film("The Long Meridian", HDR, 71), film("Harbor of Glass", DV, 68),
+    film("Nine Cold Miles", HDR, 64), film("Paper Lantern Parade", BD, 34),
+    film("The Mapmaker's Son", HDR, 77), film("Saltwater Crown", DV, 82),
+    film("Midnight at the Orchard", BD, 29), film("Iron Sparrow", HDR, 66),
+    film("A Quiet Year in Lisbon", BD, 31), film("Red Signal", HDR, 59),
+    film("The Night Reel", DV, 74), film("Under Tall Grass", BD, 36),
+    film("Vanguard Seven", HDR, 88), film("Winter Circuit", HDR, 62),
+    film("Footlight Ghosts", DV, 69), film("The Borrowed Coast", BD, 38),
+  ];
+  const off = [
+    film("Atlas of Small Hours", HDR, 63), film("Brass & Thunder", DV, 79),
+    film("The Clock Thief", BD, 33), film("Copper Sky", HDR, 58),
+    film("Dust Telegraph", HDR, 54), film("Eleven Doors", HDR, 61),
+    film("Fathom Line", DV, 73), film("Gravel Kings", BD, 30),
+    film("Hollow Tide", DV, 72), film("Juniper Road", BD, 27),
+    film("Kestrel Down", HDR, 66), film("Low Orbit", HDR, 67),
+    film("Marigold Station", HDR, 55), film("North of Nothing", DV, 70),
+    film("Ochre Country", BD, 35), film("Pale Engine", HDR, 65),
+    film("Quarter Moon Hotel", BD, 32), film("Silverline", DV, 76),
+    film("The Tin Astronomer", HDR, 60), film("Velvet Static", HDR, 57),
+    film("Wren Bay: Season 1", HDR, 143, true),
+  ];
+
+  let freeBase = 46;              // GB free when no download holds any of it
+  let entryId = 0, last = Date.now();
+  const entry = (f) => ({ entry_id: "q" + (++entryId), film: f, doneMs: 0, running: false });
+  const queue = ["Atlas of Small Hours", "Brass & Thunder", "The Clock Thief"]
+    .map((title) => entry(off.find((f) => f.title === title)));
+
+  const sizeGb = (e) => e.film.size_bytes / GB;
+  const part = (e) => Math.min(1, e.doneMs / DOWNLOAD_MS);
+  const reportedFree = () => freeBase - queue.reduce((sum, e) => sum + sizeGb(e) * part(e), 0);
+
+  /* Downloads run one at a time, in queue order, and only when the whole film fits. */
+  function settle() {
+    const now = Date.now();
+    let delta = now - last;
+    last = now;
+    while (queue.length) {
+      const head = queue[0];
+      if (!head.running) {
+        if (reportedFree() < sizeGb(head) * (1 - part(head)) + MARGIN_GB) break;
+        head.running = true;
+      }
+      head.doneMs += delta;
+      delta = 0;
+      if (head.doneMs < DOWNLOAD_MS) break;
+      queue.shift();
+      freeBase -= sizeGb(head);
+      off.splice(off.indexOf(head.film), 1);
+      onDisk.push(head.film);
+    }
+  }
+
+  function snapshot() {
+    settle();
+    const moving = Boolean(queue.length && queue[0].running);
+    const queued = new Set(queue.map((e) => e.film));
+    const items = queue.map((e, i) => ({
+      entry_id: e.entry_id, package_id: e.film.package_id, movie_edition_id: e.film.movie_edition_id,
+      title: e.film.title, media_quality: e.film.media_quality,
+      status: i === 0 && moving ? "active" : moving ? "queued" : "stalled",
+      progress: i === 0 && moving ? Math.min(0.99, part(e)) : null,
+      size_bytes: e.film.size_bytes,
+    }));
+    return {
+      fetched_at: Math.floor(Date.now() / 1000),
+      system: {
+        system_id: "demo", name: "Home Theater", is_offline: false,
+        free_space_GB: Math.max(0, Math.round(reportedFree())), total_space_TB: 8,
+      },
+      queue: {
+        is_paused: false, has_sufficient_space: moving || !queue.length,
+        length: items.length, stalled: items.filter((i) => i.status === "stalled").length, items,
+      },
+      on_disk: onDisk.map((f) => ({ ...f })),
+      not_downloaded: off.map((f) => ({ ...f, queued: queued.has(f) })),
+      app: { writable: true, exchange_title: null, fit_margin_gb: MARGIN_GB },
+    };
+  }
+
+  /* The same checks the real service makes: every title must still be where
+     the page showed it, or nothing is changed. */
+  function swap(plan) {
+    settle();
+    const refuse = (status, code, message) => ({ status, body: { error: code, message } });
+    const changed = refuse(409, "changed", "The lists have changed. Refresh and try again.");
+    const remove = [];
+    for (const item of plan.remove || []) {
+      const found = onDisk.find((f) => f.package_id === item.package_id && f.title === item.title);
+      if (!found) return changed;
+      remove.push(found);
+    }
+    let get = null;
+    if (plan.download) {
+      get = off.find((f) => f.package_id === plan.download.package_id && f.title === plan.download.title);
+      if (!get) return changed;
+      if (get.is_television) {
+        return refuse(403, "tv_season", "TV seasons cannot be downloaded from here yet. Use the Kaleidescape store.");
+      }
+    }
+    if (!get && !remove.length) return refuse(400, "bad_request", "That request was not understood.");
+    const done = [];
+    if (get) {
+      let e = queue.find((q) => q.film === get);
+      if (!e) {
+        e = entry(get);
+        queue.push(e);
+        done.push({ step: "queue", title: get.title });
+      }
+      if (queue[0] !== e) {
+        queue[0].running = false;
+        queue.splice(queue.indexOf(e), 1);
+        queue.unshift(e);
+      }
+      done.push({ step: "top", title: get.title });
+    }
+    for (const f of remove) {
+      onDisk.splice(onDisk.indexOf(f), 1);
+      off.push(f);
+      freeBase += f.size_bytes / GB;
+      done.push({ step: "remove", title: f.title });
+    }
+    settle();
+    return { status: 200, body: { ok: true, done, failed: null } };
+  }
+
+  const reply = (status, body, ms) => new Promise((resolve) => setTimeout(() => resolve(
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })), ms));
+  window.fetch = (url, options) => {
+    if (url === "api/state") return reply(200, snapshot(), 180);
+    if (url === "api/swap") {
+      const answer = swap(JSON.parse(options.body));
+      return reply(answer.status, answer.body, 900);
+    }
+    return Promise.reject(new TypeError("This demo is not connected to anything."));
+  };
+})();
+
+/* demo: tell the page around this one what happened, so it can tick off its steps */
+function tell(what) {
+  try {
+    if (window.parent !== window) window.parent.postMessage({ kswapDemo: what }, "*");
+  } catch (err) { /* standing alone is fine */ }
+}
+
+const QUALITY = {
+  UHD_DV5: ["Dolby Vision", "4K Dolby Vision"], UHD_HDR: ["HDR10", "4K HDR10"],
+  BLURAY_QUALITY: ["Blu-ray", "Blu-ray quality"], DVD_QUALITY: ["DVD", "DVD quality"],
+};
+const STATUS = { active: "Downloading", stalled: "Waiting for room", failed: "Failed", paused: "Paused", queued: "Waiting" };
+const STEP = { queue: "add to the download queue", top: "move to the top of the queue", remove: "remove" };
+
+let state = null;
+let filter = "all";
+let sort = "title";
+let query = "";
+let tray = null;          // { take: Map(package_id -> film), get: film or null, picking: bool }
+let busy = false;         // a swap is being sent: the sheet stays as it is
+let reviewing = false;    // the review sheet is open and can still be confirmed
+let toastTimer = 0;
+
+const $ = (id) => document.getElementById(id);
+const sheet = $("sheet");
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function quality(q, long) {
+  if (!q) return "";
+  const known = QUALITY[q];
+  if (known) return known[long ? 1 : 0];
+  if (q.startsWith("UHD")) return "4K";
+  if (q.startsWith("HD")) return "HD";
+  if (q.startsWith("SD")) return "SD";
+  return q;
+}
+
+const gb = (bytes) => (bytes == null ? null : bytes / 1e9);
+const gbText = (bytes) => (bytes == null ? "" : Math.round(bytes / 1e9) + " GB");
+const films = (n) => (n === 1 ? "1 film" : n + " films");
+
+function toast(text) {
+  const node = $("toast");
+  node.textContent = text;
+  node.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { node.hidden = true; }, 5000);
+}
+
+function library() {
+  return state.on_disk.map((t) => ({ ...t, on: true }))
+    .concat(state.not_downloaded.map((t) => ({ ...t, on: false })));
+}
+
+function queueEntry(film) {
+  const items = state.queue.items;
+  const at = items.findIndex((i) => i.package_id === film.package_id);
+  return at < 0 ? null : { item: items[at], position: at + 1, of: items.length };
+}
+
+/* Room on the system once the plan is carried out, in GB. A download already
+   under way still has the rest of its size to take. */
+function room() {
+  const s = state.system;
+  const reported = Number(s.free_space_GB) || 0;
+  let owed = 0;
+  for (const i of state.queue.items) {
+    const p = Number(i.progress);
+    if (i.status === "active" && i.progress != null && i.size_bytes && p < 1) owed += gb(i.size_bytes) * (1 - p);
+  }
+  const free = reported - owed;
+  let freed = 0, unknown = false;
+  for (const t of tray.take.values()) {
+    if (t.size_bytes == null) unknown = true; else freed += gb(t.size_bytes);
+  }
+  const want = tray.get ? gb(tray.get.size_bytes) : 0;
+  if (tray.get && want == null) unknown = true;
+  const after = free + freed - (want || 0);
+  const short = tray.get && want != null ? Math.max(0, want + state.app.fit_margin_gb - (free + freed)) : 0;
+  return { reported, owed, freed, want, after, short, unknown };
+}
+
+function poster(film) {
+  const box = el("div", "poster");
+  /* demo: the real page shows the store's cover art; here a poster is drawn from the title */
+  let hash = 7;
+  for (const ch of film.title) hash = (hash * 31 + ch.codePointAt(0)) % 3600;
+  const art = el("div", "art");
+  art.style.setProperty("--h", String(hash % 360));
+  art.style.setProperty("--h2", String((hash % 360) + 48));
+  art.style.setProperty("--x", (18 + (hash % 64)) + "%");
+  art.append(el("b", null, film.title));
+  box.append(art);
+  return box;
+}
+
+function card(film) {
+  const taking = tray && film.on && tray.take.has(film.package_id);
+  const getting = tray && !film.on && tray.get && tray.get.package_id === film.package_id
+    && tray.get.movie_edition_id === film.movie_edition_id;
+  const button = el("button", "film " + (film.on ? "on" : "off") + (taking ? " take" : "") + (getting ? " get" : ""));
+  button.type = "button";
+  const box = poster(film);
+  if (taking) box.append(el("span", "tag", "Remove"));
+  else if (getting) box.append(el("span", "tag", "Download"));
+  else if (!film.on && film.queued) box.append(el("span", "tag", "In queue"));
+  const facts = el("div", "facts");
+  facts.append(el("span", null, quality(film.media_quality)), el("span", null, gbText(film.size_bytes)));
+  button.append(box, el("div", "name", film.title), facts);
+  button.setAttribute("aria-label", film.title + (film.on ? ", downloaded" : ", not downloaded"));
+  if (tray && tray.picking) button.setAttribute("aria-pressed", String(Boolean(taking || getting)));
+  button.addEventListener("click", () => (tray && tray.picking ? pick(film) : openFilm(film)));
+  const li = el("li");
+  li.append(button);
+  return li;
+}
+
+function renderRoom() {
+  const s = state.system, q = state.queue;
+  $("sysname").textContent = s.name + (s.is_offline ? " (offline)" : "");
+  const space = $("space");
+  space.textContent = s.free_space_GB + " GB free ";
+  space.append(el("span", null, "of " + s.total_space_TB + " TB"));
+  const total = Number(s.total_space_TB) * 1000;
+  const used = total > 0 ? Math.min(100, Math.max(0, 100 * (1 - Number(s.free_space_GB) / total))) : 0;
+  $("meter").firstElementChild.style.width = used.toFixed(1) + "%";
+  $("meter").setAttribute("aria-label", Math.round(used) + " percent full");
+
+  const dl = $("downloads");
+  dl.hidden = q.length === 0;
+  if (q.length) {
+    const head = q.items[0];
+    const moving = head.status === "active" && head.progress != null;
+    const lead = moving ? "Downloading " + head.title + ", " + Math.round(Number(head.progress) * 100) + "%"
+      : q.is_paused ? "Downloads are paused" : "Next download: " + head.title;
+    dl.replaceChildren(el("b", null, lead), el("span", null, q.length + " in the queue"));
+  }
+  const ex = $("exchange");
+  ex.hidden = !state.app.exchange_title;
+  if (state.app.exchange_title) {
+    ex.textContent = "The Dolby Vision exchange is running (now on " + state.app.exchange_title
+      + "). Changes made here can slow it down.";
+  }
+
+  if (q.length && q.items[0].status === "active") tell("downloading");
+}
+
+function render() {
+  renderRoom();
+  const all = library();
+  const counts = { all: all.length, on: state.on_disk.length, off: state.not_downloaded.length };
+  document.querySelectorAll(".seg button").forEach((b) => {
+    const label = { all: "All", on: "Downloaded", off: "Not downloaded" }[b.dataset.filter];
+    b.replaceChildren(label, el("small", null, String(counts[b.dataset.filter])));
+    b.setAttribute("aria-selected", String(b.dataset.filter === filter));
+  });
+
+  const needle = query.trim().toLowerCase();
+  const shown = all.filter((t) => (filter === "all" || (filter === "on") === t.on)
+    && (!needle || t.title.toLowerCase().includes(needle)));
+  if (sort === "size") shown.sort((a, b) => (b.size_bytes || 0) - (a.size_bytes || 0));
+  else shown.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+  const wall = $("wall");
+  wall.replaceChildren(...shown.map(card));
+  if (!shown.length) {
+    wall.append(el("li", "empty", needle ? "No film matches “" + query.trim() + "”." : "No films here."));
+  }
+  renderTray();
+}
+
+function renderTray() {
+  const picking = Boolean(tray && tray.picking);
+  $("tray").hidden = !picking;
+  document.body.classList.toggle("picking", picking);
+  if (!picking) return;
+  const r = room(), n = tray.take.size;
+  $("take-line").textContent = n ? "Remove " + films(n) + ", " + Math.round(r.freed) + " GB"
+    : "Tap downloaded films to remove them";
+  let get = "Tap a film that is not downloaded to download it";
+  if (tray.get) {
+    get = "Download " + tray.get.title + (r.want != null ? ", " + Math.round(r.want) + " GB" : "");
+    if (r.short > 0) get += ". Needs " + Math.ceil(r.short) + " GB more room";
+  }
+  $("get-line").textContent = get;
+  $("tray-review").disabled = !n && !tray.get;
+}
+
+function setFilter(next) {
+  filter = next;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function pick(film) {
+  if (film.on) {
+    if (tray.take.has(film.package_id)) tray.take.delete(film.package_id);
+    else tray.take.set(film.package_id, film);
+  } else if (film.is_television) {
+    toast("TV seasons cannot be downloaded from here yet. Use the Kaleidescape store.");
+    return;
+  } else if (!film.package_id) {
+    toast("The version of " + film.title + " for this system is not known yet. Refresh in a minute.");
+    return;
+  } else {
+    const same = tray.get && tray.get.package_id === film.package_id;
+    tray.get = same ? null : film;
+    if (!same && room().short > 0 && filter !== "on") {
+      sort = "size";
+      $("sort").value = "size";
+      setFilter("on");
+      return;
+    }
+  }
+  render();
+}
+
+function openSheet(...nodes) {
+  sheet.replaceChildren(...nodes);
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+
+function button(label, className, onClick) {
+  const b = el("button", "btn " + (className || ""), label);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function openFilm(film) {
+  tell(film.on ? "opened-on" : "opened-off");
+  const about = el("div", "about");
+  const words = el("div");
+  words.append(el("h2", null, film.title));
+  const kind = [quality(film.media_quality, true), film.is_television ? "TV season" : "", gbText(film.size_bytes)]
+    .filter(Boolean).join(", ");
+  words.append(el("p", null, kind));
+  const entry = film.on ? null : queueEntry(film);
+  let where = "Downloaded to " + state.system.name + ".";
+  if (!film.on) {
+    where = "In your collection, not downloaded.";
+    if (entry) {
+      where = entry.item.status === "active" && entry.item.progress != null
+        ? "Downloading now, " + Math.round(Number(entry.item.progress) * 100) + "%."
+        : "In the download queue, " + entry.position + " of " + entry.of + ".";
+    }
+  }
+  words.append(el("p", null, where));
+  about.append(poster(film), words);
+  const actions = el("div", "stack");
+  if (!state.app.writable) {
+    actions.append(el("p", "small", "Changes are switched off on the Mac mini."));
+  } else if (film.on) {
+    actions.append(
+      button("Swap for another film", "main", () => {
+        tray = { take: new Map([[film.package_id, film]]), get: null, picking: true };
+        tell("picking");
+        sheet.close();
+        setFilter("off");
+      }),
+      button("Remove from the system", "danger", () => {
+        tray = { take: new Map([[film.package_id, film]]), get: null, picking: false };
+        openReview();
+      }));
+  } else if (film.is_television) {
+    actions.append(el("p", "small", "TV seasons cannot be downloaded from here yet. Use the Kaleidescape store."));
+  } else if (!film.package_id) {
+    actions.append(el("p", "small", "The version for this system is not known yet. Refresh in a minute."));
+  } else if (entry && entry.position === 1) {
+    actions.append(el("p", "small", "It is first in the queue and starts as soon as there is room."));
+  } else {
+    actions.append(button(entry ? "Download next" : "Download", "main", () => {
+      tray = { take: new Map(), get: film, picking: false };
+      openReview();
+    }));
+  }
+  actions.append(button("Close", "", () => sheet.close()));
+  openSheet(about, actions);
+}
+
+function openReview() {
+  const r = room(), take = [...tray.take.values()], get = tray.get;
+  const heading = get && take.length ? "Swap " + films(take.length) + " for " + get.title
+    : get ? "Download " + get.title : "Remove " + films(take.length);
+  const plan = el("ul", "plan");
+  const row = (name, size) => {
+    const li = el("li");
+    li.append(el("span", null, name), el("span", null, size));
+    return li;
+  };
+  if (take.length) {
+    plan.append(el("li", "head", "Remove from " + state.system.name));
+    for (const t of take) plan.append(row(t.title, gbText(t.size_bytes)));
+  }
+  if (get) {
+    plan.append(el("li", "head", "Download, first in the queue"));
+    plan.append(row(get.title + " (" + quality(get.media_quality, true) + ")", gbText(get.size_bytes)));
+  }
+  const nodes = [el("h2", null, heading), plan];
+  const sum = el("p", "sum" + (r.short > 0 ? " short" : ""));
+  if (r.short > 0) {
+    sum.textContent = get.title + " needs about " + Math.ceil(r.short) + " GB more room than this frees. "
+      + "It would wait at the top of the queue until there is room.";
+  } else {
+    sum.textContent = "Free space: " + Math.round(r.reported) + " GB now, about "
+      + Math.round(Math.max(0, r.after)) + " GB after."
+      + (r.owed >= 1 ? " The download in progress still needs " + Math.round(r.owed) + " GB." : "")
+      + (r.unknown ? " Some sizes are not known yet." : "");
+  }
+  nodes.push(sum);
+  const notes = [];
+  if (take.length) notes.push("Removed films stay in your collection and can be downloaded again. The space can take up to an hour to show.");
+  const waiting = state.queue.items.find((i) => !(i.status === "active" && i.progress != null));
+  if (take.length && !get && waiting) {
+    notes.push("The space goes to the next download in the queue: " + waiting.title + ".");
+  }
+  if (state.app.exchange_title) notes.push("The Dolby Vision exchange is running; this can slow it down.");
+  for (const text of notes) nodes.push(el("p", "small", text));
+
+  const result = el("p", "result");
+  result.hidden = true;
+  const actions = el("div", "stack");
+  const label = get && take.length ? "Swap now" : get ? (queueEntry(get) ? "Download next" : "Download")
+    : "Remove " + films(take.length);
+  const named = (t) => ({ package_id: t.package_id, title: t.title });
+  const confirmed = { remove: take.map(named), download: get ? named(get) : null };
+  const go = button(label, take.length && !get ? "danger fill" : "main", () => send(go, result, confirmed));
+  if (r.short > 0) {
+    go.className = "btn";
+    go.textContent = "Download anyway";
+    actions.append(button("Choose films to remove", "main", () => {
+      tray.picking = true;
+      sort = "size";
+      $("sort").value = "size";
+      sheet.close();
+      setFilter("on");
+    }));
+  }
+  actions.append(go, button(tray.picking ? "Back" : "Cancel", "", () => sheet.close()));
+  nodes.push(result, actions);
+  openSheet(...nodes);
+  reviewing = true;
+}
+
+async function send(go, result, plan) {
+  busy = true;
+  const others = [...sheet.querySelectorAll("button")].filter((b) => b !== go && !b.disabled);
+  for (const b of others) b.disabled = true;
+  go.disabled = true;
+  go.textContent = "Working…";
+  let body = null, failed = "";
+  try {
+    const response = await fetch("api/swap", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Kswap": "1" },
+      body: JSON.stringify(plan),
+    });
+    body = await response.json();
+    if (!response.ok) failed = body.message || "The Mac mini refused the request.";
+  } catch (err) {
+    failed = "Cannot reach the Mac mini. Check what changed before trying again.";
+  }
+  busy = false;
+  for (const b of others) b.disabled = false;
+  if (!failed && !body.ok) {
+    const did = body.done.length ? "Done so far: " + body.done.map((d) => STEP[d.step] + " " + d.title).join("; ") + ". " : "";
+    failed = did + "The store would not " + STEP[body.failed.step] + " " + body.failed.title + ".";
+  }
+  if (failed) {
+    result.textContent = failed;
+    result.hidden = false;
+    go.hidden = true;
+    reviewing = false;  // this sheet now only reports; it can no longer be confirmed
+    load();
+    return;
+  }
+  const removed = body.done.filter((d) => d.step === "remove").length;
+  const parts = [];
+  if (plan.download) parts.push(plan.download.title + " is first in the download queue");
+  if (removed) parts.push("removed " + films(removed));
+  tray = null;
+  sheet.close();
+  tell(plan.download && removed ? "swapped" : plan.download ? "downloaded" : "removed");
+  window.scrollTo(0, 0);  // demo: bring the download line at the top into view
+  const text = parts.join(", ");
+  toast(text.charAt(0).toUpperCase() + text.slice(1) + ".");
+  load();
+}
+
+function openQueue() {
+  const plan = el("ul", "plan");
+  state.queue.items.forEach((i, n) => {
+    const li = el("li");
+    const name = el("span", null, (n + 1) + ". " + i.title);
+    const status = el("span", "st-" + i.status, i.status === "active" && i.progress != null
+      ? Math.round(Number(i.progress) * 100) + "%" : STATUS[i.status] || i.status);
+    li.append(name, status);
+    plan.append(li);
+  });
+  const actions = el("div", "stack");
+  actions.append(button("Close", "", () => sheet.close()));
+  openSheet(el("h2", null, "Download queue"),
+    el("p", "small", "Downloads run in this order. A download started here goes to the top."), plan, actions);
+}
+
+async function load() {
+  const banner = $("banner"), refresh = $("refresh");
+  refresh.disabled = true;
+  try {
+    const response = await fetch("api/state");
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.message || "Request failed.");
+    state = body;
+    banner.hidden = true;
+    if (tray) {
+      const before = tray.take.size + (tray.get ? 1 : 0);
+      const onDisk = new Map(state.on_disk.map((t) => [t.package_id, t]));
+      tray.take = new Map([...tray.take.keys()].filter((id) => onDisk.has(id))
+        .map((id) => [id, { ...onDisk.get(id), on: true }]));
+      const get = tray.get && state.not_downloaded.find((t) => t.package_id === tray.get.package_id
+        && t.movie_edition_id === tray.get.movie_edition_id);
+      tray.get = get ? { ...get, on: false } : null;
+      if (tray.take.size + (tray.get ? 1 : 0) < before) {
+        // A review sheet that names what is gone must not stay open to be confirmed.
+        const stale = reviewing && sheet.open && !busy;
+        if (stale) sheet.close();
+        if (stale || !sheet.open) toast("The lists changed and part of your selection is gone. Check it again.");
+      }
+    }
+    render();
+  } catch (err) {
+    banner.textContent = err instanceof TypeError ? "Cannot reach the Mac mini." : err.message;
+    banner.hidden = false;
+  } finally {
+    refresh.disabled = false;
+  }
+}
+
+document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+  if (state) setFilter(b.dataset.filter);
+}));
+$("search").addEventListener("input", (e) => { query = e.target.value; if (state) render(); });
+$("sort").addEventListener("change", (e) => { sort = e.target.value; if (state) render(); });
+$("refresh").addEventListener("click", load);
+$("downloads").addEventListener("click", openQueue);
+$("tray-cancel").addEventListener("click", () => { tray = null; render(); });
+$("tray-review").addEventListener("click", openReview);
+sheet.addEventListener("click", (e) => { if (e.target === sheet && !busy) sheet.close(); });
+sheet.addEventListener("cancel", (e) => { if (busy) e.preventDefault(); });
+sheet.addEventListener("close", () => {
+  reviewing = false;
+  if (tray && !tray.picking) tray = null;
+  if (state) render();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state && Date.now() / 1000 - state.fetched_at > 60) load();
+});
+load();
+
+/* demo: while a download runs, keep the top of the page current. The wall is
+   redrawn only when a download finishes, so a poster never moves under a finger. */
+setInterval(async () => {
+  if (!state || busy || sheet.open) return;
+  const head = state.queue.items[0];
+  if (!head || head.status !== "active") return;
+  const before = state.on_disk.length + ":" + state.queue.length;
+  const body = await (await fetch("api/state")).json();
+  if (busy || sheet.open) return;
+  if (before !== body.on_disk.length + ":" + body.queue.length) {
+    toast(head.title + " finished downloading.");
+    load();
+    return;
+  }
+  state.system = body.system;
+  state.queue = body.queue;
+  state.fetched_at = body.fetched_at;
+  renderRoom();
+}, 1500);
+</script>
+</body>
+</html>

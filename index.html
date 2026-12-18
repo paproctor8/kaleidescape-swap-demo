@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaleidescape Swap demo</title>
+<meta name="description" content="A phone page for swapping films on a full Kaleidescape movie server. Try it here on made-up films.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: dark;
+    --room: #0f1120; --bg: #171a2b; --line: #383e63;
+    --text: #f3f1ea; --muted: #a3a6c0; --amber: #f2b544;
+    --display: "Avenir Next Condensed", "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+    --body: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--room); color: var(--text); font: 16px/1.55 var(--body); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+  .shell { height: 100%; display: flex; flex-direction: column; }
+  .copy { flex: none; padding: 14px 16px 10px; }
+  h1 { margin: 0; font: 600 30px/1.05 var(--display); letter-spacing: .01em; }
+  p { margin: 10px 0 0; max-width: 46ch; }
+  .wide { display: none; }
+  .narrow { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  .more { margin-top: 6px; }
+  .more > summary { width: fit-content; font-size: 14px; cursor: pointer; padding: 4px 0; }
+  .more[open] { max-height: 46vh; overflow: auto; padding-bottom: 6px; }
+
+  .steps { margin: 12px 0 0; padding: 0 0 0 22px; max-width: 46ch; }
+  .steps li { padding-left: 4px; margin-top: 8px; }
+  .steps li::marker { color: var(--muted); }
+  .steps li.done { color: var(--muted); }
+  .steps li.done::marker { content: "\2713\00a0\00a0"; color: var(--amber); }
+  .reset { margin-top: 12px; padding: 0; background: none; border: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; font-size: 14px; }
+  .reset:hover { color: var(--text); }
+  .real { color: var(--muted); margin-top: 22px; }
+
+  .stage { flex: 1 1 auto; min-height: 0; display: flex; }
+  .phone { flex: 1; min-width: 0; display: flex; border-top: 1px solid var(--line); background: var(--bg); }
+  .phone iframe { flex: 1; width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }
+
+  @media (min-width: 900px) {
+    .shell { flex-direction: row; align-items: center; justify-content: center; gap: clamp(32px, 6vw, 88px); padding: 28px 32px; }
+    .copy { flex: 0 1 430px; max-height: 100%; overflow: auto; padding: 8px 4px; }
+    h1 { font-size: 50px; }
+    .narrow { display: none; }
+    .wide { display: block; }
+    p { margin-top: 14px; }
+    .more > summary { display: none; }
+    .more[open] { max-height: none; overflow: visible; }
+    .steps { margin-top: 18px; }
+    .stage { flex: 0 0 auto; height: 100%; align-items: center; }
+    .phone {
+      flex: none; width: 402px; height: min(824px, 100%);
+      padding: 10px; border: 1px solid var(--line); border-radius: 48px; background: #07080f;
+    }
+    .phone iframe { border-radius: 38px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <section class="copy">
+    <h1>Kaleidescape Swap</h1>
+    <p class="narrow">Bright posters are on my movie server. Dimmed ones I own but haven't downloaded. Tap a bright one and choose Swap.</p>
+    <p class="wide">My Kaleidescape server is always full. Getting a new film onto it meant deleting one on one screen and fixing the download queue on another, so I built a page for my phone that does both at once.</p>
+    <p class="wide">This is that page, running on made-up films so you can try it.</p>
+
+    <details class="more" id="more">
+      <summary>How to try it</summary>
+      <ol class="steps" id="steps">
+        <li data-on="opened-on">Tap a bright poster. Bright films are on the server; dimmed ones I own but haven't downloaded.</li>
+        <li data-on="picking">Choose Swap for another film.</li>
+        <li data-on="swapped">Tap a dimmed film, then Review, then Swap now.</li>
+        <li data-on="downloading">Watch the top of the screen. The new film downloads into the space that was freed (much faster here than at home).</li>
+      </ol>
+      <button class="reset" id="reset" type="button">Start over</button>
+
+      <p class="real">The real one runs on a Mac mini at home and only answers on my home network. It reads my collection and download queue from my Kaleidescape store account, and it asks me to confirm by title before it removes anything. Removed films stay in my collection, so I can download them again later.</p>
+    </details>
+  </section>
+
+  <section class="stage">
+    <div class="phone">
+      <iframe id="app" src="app.html" title="Kaleidescape Swap"></iframe>
+    </div>
+  </section>
+</div>
+<script>
+"use strict";
+const more = document.getElementById("more");
+const app = document.getElementById("app");
+const steps = [...document.querySelectorAll("#steps li")];
+const wide = window.matchMedia("(min-width: 900px)");
+
+// next to the phone there is room for the notes; above it they fold away
+function fit() { if (wide.matches) more.open = true; }
+wide.addEventListener("change", fit);
+fit();
+
+// the app reports what was tapped, and the matching step gets its tick
+window.addEventListener("message", (event) => {
+  if (event.source !== app.contentWindow || !event.data || typeof event.data.kswapDemo !== "string") return;
+  const at = steps.findIndex((li) => li.dataset.on === event.data.kswapDemo);
+  if (at < 0) return;
+  if (at === 3 && !steps[2].classList.contains("done")) return;
+  for (let i = 0; i <= at; i++) steps[i].classList.add("done");
+});
+
+document.getElementById("reset").addEventListener("click", () => {
+  for (const li of steps) li.classList.remove("done");
+  app.src = "app.html";
+});
+</script>
+</body>
+</html>
